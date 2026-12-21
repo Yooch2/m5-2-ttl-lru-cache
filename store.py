@@ -131,7 +131,16 @@ class Store:
     # 저장과 조회
     # ------------------------------------------------------------------
     def set(self, key, value):
-        """키에 값을 저장한다."""
+        """키에 값을 저장한다. 저장했으면 True.
+
+        키와 값 한 쌍이 상한보다 크면 아무것도 바꾸지 않고 False 를 돌려준다.
+        비우기로는 해결되지 않는 경우여서다. 저장된 키를 전부 비워도
+        이 쌍 하나가 상한을 넘으므로, 다른 키만 애꿎게 날아간다.
+        검사를 맨 앞에서 하기 때문에 기존 키를 갱신하다 실패하더라도
+        값·사용 순서·사용량이 하나도 건드려지지 않는다.
+        """
+        if self._maxmemory > 0 and byte_size(key) + byte_size(value) > self._maxmemory:
+            return False
         record = self._map.get(key)
         if record is not None:
             # 값만 갈아 끼운다. 키 바이트는 그대로이므로 값의 차이만 반영한다.
@@ -139,11 +148,12 @@ class Store:
             record.value = value
             self._touch(record)
             self._evict_until_within_limit()
-            return
+            return True
         node = self._order.push_front(key)
         self._map.set(key, Record(value, node))
         self._used_memory += byte_size(key) + byte_size(value)
         self._evict_until_within_limit()
+        return True
 
     def get(self, key):
         """키에 저장된 값. 없으면 None. 찾았으면 사용 순서를 갱신한다."""

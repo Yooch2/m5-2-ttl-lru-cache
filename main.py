@@ -50,6 +50,7 @@ def error_arity(command):
 
 
 ERROR_NOT_INTEGER = "(error) ERR value is not an integer or out of range"
+ERROR_OOM = "(error) OOM command not allowed when used_memory > 'maxmemory'"
 
 
 def parse_limit(text):
@@ -80,7 +81,8 @@ def execute(store, tokens):
     if name == "SET":
         if len(args) != 2:
             return error_arity(typed)
-        store.set(args[0], args[1])
+        if not store.set(args[0], args[1]):
+            return ERROR_OOM
         return "OK"
 
     if name == "GET":
