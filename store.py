@@ -217,6 +217,9 @@ class Store:
             # 값만 갈아 끼운다. 키 바이트는 그대로이므로 값의 차이만 반영한다.
             self._used_memory += byte_size(value) - byte_size(record.value)
             record.value = value
+            # 값을 덮어쓰면 걸어 둔 만료 시간이 풀린다. 힙에 남은 옛 항목은
+            # 그대로 두고, 꺼낼 때 record.expire_at 이 None 인 것을 보고 버린다.
+            record.expire_at = None
             self._touch(record)
             self._evict_until_within_limit()
             return True
