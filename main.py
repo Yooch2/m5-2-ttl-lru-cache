@@ -1,10 +1,11 @@
 """mini-redis 진입점.
 
-직접 구현한 해시맵 위에 문자열 명령어 여섯 종을 얹었다.
-저장소는 hash_map.HashMap 하나뿐이고 파이썬 dict 는 쓰지 않는다.
+직접 구현한 자료구조 위에 문자열 명령어를 얹었다.
+명령어 처리는 여기에, 저장과 비우기 정책은 store.Store 에 둔다.
+파이썬 dict 는 쓰지 않는다.
 """
 
-from hash_map import HashMap
+from store import Store
 
 PROMPT = "mini-redis> "
 
@@ -104,7 +105,7 @@ def execute(store, tokens):
 
 def run():
     """프롬프트를 띄우고 한 줄씩 받아 실행한다. exit 또는 quit 으로 끝난다."""
-    store = HashMap()
+    store = Store()
     while True:
         try:
             line = input(PROMPT)
