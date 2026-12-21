@@ -1,0 +1,125 @@
+"""mini-redis 진입점.
+
+직접 구현한 해시맵 위에 문자열 명령어 여섯 종을 얹었다.
+저장소는 hash_map.HashMap 하나뿐이고 파이썬 dict 는 쓰지 않는다.
+"""
+
+from hash_map import HashMap
+
+PROMPT = "mini-redis> "
+
+
+def tokenize(line):
+    """입력 한 줄을 명령어와 인자로 쪼갠다.
+
+    공백으로 나누되 큰따옴표로 감싼 구간은 공백이 있어도 한 덩어리로 묶는다.
+    닫는 따옴표가 없으면 줄 끝까지를 한 덩어리로 본다.
+    따옴표가 한 번이라도 나온 덩어리는 내용이 비어도 토큰으로 남긴다.
+    그래야 SET key "" 가 인자 두 개로 읽힌다.
+    """
+    tokens = []
+    buffer = []
+    inside_quotes = False
+    saw_quote = False
+    for ch in line:
+        if ch == '"':
+            inside_quotes = not inside_quotes
+            saw_quote = True
+            continue
+        if ch.isspace() and not inside_quotes:
+            if len(buffer) > 0 or saw_quote:
+                tokens.append("".join(buffer))
+                buffer = []
+                saw_quote = False
+            continue
+        buffer.append(ch)
+    if len(buffer) > 0 or saw_quote:
+        tokens.append("".join(buffer))
+    return tokens
+
+
+def error_unknown(command):
+    """지원하지 않는 명령어. 사용자가 친 대소문자를 그대로 되돌려 준다."""
+    return f"(error) ERR unknown command '{command}'"
+
+
+def error_arity(command):
+    """인자 개수가 맞지 않는 명령어."""
+    return f"(error) ERR wrong number of arguments for '{command}' command"
+
+
+def execute(store, tokens):
+    """명령 하나를 실행하고 화면에 뿌릴 문자열을 돌려준다.
+
+    명령 이름은 대소문자를 가리지 않으려고 위로 맞춰 비교하되,
+    오류 문구에는 사용자가 친 원래 글자를 그대로 넣는다.
+    """
+    typed = tokens[0]
+    name = typed.upper()
+    args = tokens[1:]
+
+    if name == "SET":
+        if len(args) != 2:
+            return error_arity(typed)
+        store.set(args[0], args[1])
+        return "OK"
+
+    if name == "GET":
+        if len(args) != 1:
+            return error_arity(typed)
+        value = store.get(args[0])
+        if value is None:
+            return "(nil)"
+        return f'"{value}"'
+
+    if name == "DEL":
+        if len(args) != 1:
+            return error_arity(typed)
+        removed = store.delete(args[0])
+        return f"(integer) {1 if removed else 0}"
+
+    if name == "EXISTS":
+        if len(args) != 1:
+            return error_arity(typed)
+        return f"(integer) {1 if store.contains(args[0]) else 0}"
+
+    if name == "DBSIZE":
+        if len(args) != 0:
+            return error_arity(typed)
+        return f"(integer) {len(store)}"
+
+    if name == "KEYS":
+        if len(args) != 0:
+            return error_arity(typed)
+        keys = store.keys()
+        if len(keys) == 0:
+            return "(empty array)"
+        lines = []
+        for i in range(len(keys)):
+            lines.append(f'{i + 1}. "{keys[i]}"')
+        return "\n".join(lines)
+
+    return error_unknown(typed)
+
+
+def run():
+    """프롬프트를 띄우고 한 줄씩 받아 실행한다. exit 또는 quit 으로 끝난다."""
+    store = HashMap()
+    while True:
+        try:
+            line = input(PROMPT)
+        except (EOFError, KeyboardInterrupt):
+            # Ctrl-D 나 Ctrl-C 로 입력이 끊기면 줄을 하나 띄우고 조용히 끝낸다.
+            print()
+            break
+        tokens = tokenize(line)
+        if len(tokens) == 0:
+            continue
+        first = tokens[0].lower()
+        if first == "exit" or first == "quit":
+            break
+        print(execute(store, tokens))
+
+
+if __name__ == "__main__":
+    run()
