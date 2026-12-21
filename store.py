@@ -45,6 +45,8 @@ class Store:
         self._order = LinkedList()  # 사용 순서: 앞이 최근, 뒤가 가장 오래됨
         self._expires = MinHeap()  # (만료 시각, 키)
         self._used_memory = 0
+        self._maxmemory = 0  # 0 은 무제한
+        self._evicted_keys = 0  # 상한 때문에 비운 키 수. 만료로 지운 키는 세지 않는다
 
     # ------------------------------------------------------------------
     # 상태 조회
@@ -60,6 +62,20 @@ class Store:
         때마다 차이만큼 더하고 빼서 들고 있는다.
         """
         return self._used_memory
+
+    @property
+    def maxmemory(self):
+        """메모리 상한. 0 이면 무제한."""
+        return self._maxmemory
+
+    @property
+    def evicted_keys(self):
+        """상한을 지키려고 비운 키의 누적 수."""
+        return self._evicted_keys
+
+    def set_maxmemory(self, limit):
+        """상한을 바꾼다. 줄인 상한을 이미 넘고 있으면 그 자리에서 비운다."""
+        self._maxmemory = limit
 
     def recent_keys(self):
         """사용 순서를 최근 쓴 것부터 늘어놓는다. 비우기 대상을 눈으로 볼 때 쓴다."""

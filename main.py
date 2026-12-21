@@ -49,6 +49,24 @@ def error_arity(command):
     return f"(error) ERR wrong number of arguments for '{command}' command"
 
 
+ERROR_NOT_INTEGER = "(error) ERR value is not an integer or out of range"
+
+
+def parse_limit(text):
+    """메모리 상한으로 쓸 정수를 읽는다. 정수가 아니거나 음수면 None.
+
+    int() 는 소수점이 붙은 "20.0" 이나 글자가 섞인 값을 모두 거부하므로
+    정수 여부 판정을 따로 하지 않아도 된다.
+    """
+    try:
+        value = int(text)
+    except ValueError:
+        return None
+    if value < 0:
+        return None
+    return value
+
+
 def execute(store, tokens):
     """명령 하나를 실행하고 화면에 뿌릴 문자열을 돌려준다.
 
@@ -99,6 +117,30 @@ def execute(store, tokens):
         for i in range(len(keys)):
             lines.append(f'{i + 1}. "{keys[i]}"')
         return "\n".join(lines)
+
+    if name == "CONFIG":
+        if len(args) != 3:
+            return error_arity(typed)
+        if args[0].upper() != "SET":
+            return f"(error) ERR unknown CONFIG subcommand '{args[0]}'"
+        if args[1].lower() != "maxmemory":
+            return f"(error) ERR unknown parameter '{args[1]}'"
+        limit = parse_limit(args[2])
+        if limit is None:
+            return ERROR_NOT_INTEGER
+        store.set_maxmemory(limit)
+        return "OK"
+
+    if name == "INFO":
+        if len(args) != 1:
+            return error_arity(typed)
+        if args[0].lower() != "memory":
+            return f"(error) ERR unknown section '{args[0]}'"
+        return (
+            f"used_memory:{store.used_memory}\n"
+            f"maxmemory:{store.maxmemory}\n"
+            f"evicted_keys:{store.evicted_keys}"
+        )
 
     return error_unknown(typed)
 
