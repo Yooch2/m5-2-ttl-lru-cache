@@ -1,0 +1,11 @@
+test_evicted_count_matches_missing_keys (test_mini_redis.EvictionTest.test_evicted_count_matches_missing_keys) ... ok
+test_evicts_least_recently_used (test_mini_redis.EvictionTest.test_evicts_least_recently_used) ... ok
+test_expiry_is_not_counted_as_eviction (test_mini_redis.EvictionTest.test_expiry_is_not_counted_as_eviction) ... ok
+test_get_protects_a_key_from_eviction (test_mini_redis.EvictionTest.test_get_protects_a_key_from_eviction) ... ok
+test_order_updates_do_not_change_size (test_mini_redis.EvictionTest.test_order_updates_do_not_change_size) ... ok
+test_used_memory_never_exceeds_limit (test_mini_redis.EvictionTest.test_used_memory_never_exceeds_limit) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.001s
+
+OK
