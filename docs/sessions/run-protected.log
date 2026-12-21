@@ -1,0 +1,24 @@
+mini-redis> CONFIG SET maxmemory 20
+OK
+mini-redis> SET color red
+OK
+mini-redis> SET fruit apple
+OK
+mini-redis> GET color
+"red"
+mini-redis> SET city seoul
+OK
+mini-redis> KEYS
+1. "color"
+2. "city"
+mini-redis> GET color
+"red"
+mini-redis> GET city
+"seoul"
+mini-redis> GET fruit
+(nil)
+mini-redis> INFO memory
+used_memory:17
+maxmemory:20
+evicted_keys:1
+mini-redis> exit

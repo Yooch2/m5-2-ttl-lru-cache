@@ -1,0 +1,20 @@
+상한 24, 키 4개를 채운 뒤 key-e 를 더 넣어 비우기를 일으킨다.
+
+[lru] 비우기 직전
+  쓴 횟수      key-a=6 key-b=2 key-c=2 key-d=2
+  사용 순서    ['key-d', 'key-c', 'key-b', 'key-a']  (앞이 최근)
+  -> 비운 키    ['key-a']
+  -> 남은 키    ['key-b', 'key-c', 'key-d', 'key-e']
+  -> 사용량 24 / 제거 수 1
+
+[lfu] 비우기 직전
+  쓴 횟수      key-a=6 key-b=2 key-c=2 key-d=2
+  사용 순서    ['key-d', 'key-c', 'key-b', 'key-a']  (앞이 최근)
+  -> 비운 키    ['key-b']
+  -> 남은 키    ['key-a', 'key-c', 'key-d', 'key-e']
+  -> 사용량 24 / 제거 수 1
+
+두 기준이 고른 키
+  lru: ['key-a']
+  lfu: ['key-b']
+  같은 키 묶음, 같은 상한인데 남는 데이터가 달라진다.

@@ -1,0 +1,20 @@
+상한 20
+
+저장할 때마다 본 사용량
+  SET color red  (쌍 8바이트) -> OK, 사용량 8
+  SET fruit apple  (쌍 10바이트) -> OK, 사용량 18
+  SET city seoul  (쌍 9바이트) -> OK, 사용량 19
+  SET lang python  (쌍 10바이트) -> OK, 사용량 19
+  SET os linux  (쌍 7바이트) -> OK, 사용량 17
+  SET tool git  (쌍 7바이트) -> OK, 사용량 14
+  SET db redis  (쌍 7바이트) -> OK, 사용량 14
+  SET web nginx  (쌍 8바이트) -> OK, 사용량 15
+
+저장 시도 8건
+남은 키 2건 ['db', 'web']
+사라진 키 6건 ['city', 'color', 'fruit', 'lang', 'os', 'tool']
+제거 수 6
+확인 시점 사용량 15 (상한 20 이하)
+
+상한을 넘긴 시점 0회
+제거 수와 사라진 키 수 일치 여부: True

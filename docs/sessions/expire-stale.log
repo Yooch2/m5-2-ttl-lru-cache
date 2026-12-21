@@ -1,0 +1,35 @@
+mini-redis> SET k v
+OK
+mini-redis> EXPIRE k 2
+(integer) 1
+mini-redis> EXPIRE k 100
+(integer) 1
+mini-redis> SET m v1
+OK
+mini-redis> EXPIRE m 2
+(integer) 1
+mini-redis> DEL m
+(integer) 1
+mini-redis> SET m v2
+OK
+mini-redis> SET n v1
+OK
+mini-redis> EXPIRE n 2
+(integer) 1
+mini-redis> SET n v2
+OK
+mini-redis> GET k
+"v"
+mini-redis> TTL k
+(integer) 95
+mini-redis> GET m
+"v2"
+mini-redis> TTL m
+(integer) -1
+mini-redis> GET n
+"v2"
+mini-redis> TTL n
+(integer) -1
+mini-redis> DBSIZE
+(integer) 3
+mini-redis> exit

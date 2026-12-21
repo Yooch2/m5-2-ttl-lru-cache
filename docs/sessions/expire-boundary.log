@@ -1,0 +1,33 @@
+mini-redis> SET gone x
+OK
+mini-redis> SET stay y
+OK
+mini-redis> EXPIRE gone 2
+(integer) 1
+mini-redis> TTL gone
+(integer) 2
+mini-redis> GET gone
+(nil)
+mini-redis> DEL gone
+(integer) 0
+mini-redis> EXISTS gone
+(integer) 0
+mini-redis> DBSIZE
+(integer) 1
+mini-redis> KEYS
+1. "stay"
+mini-redis> EXPIRE gone 10
+(integer) 0
+mini-redis> TTL gone
+(integer) -2
+mini-redis> INFO memory
+used_memory:5
+maxmemory:0
+evicted_keys:0
+mini-redis> SET gone z
+OK
+mini-redis> GET gone
+"z"
+mini-redis> TTL gone
+(integer) -1
+mini-redis> exit

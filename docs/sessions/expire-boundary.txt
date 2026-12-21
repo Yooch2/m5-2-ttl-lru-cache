@@ -1,0 +1,17 @@
+SET gone x
+SET stay y
+EXPIRE gone 2
+TTL gone
+#sleep 2.5
+GET gone
+DEL gone
+EXISTS gone
+DBSIZE
+KEYS
+EXPIRE gone 10
+TTL gone
+INFO memory
+SET gone z
+GET gone
+TTL gone
+exit

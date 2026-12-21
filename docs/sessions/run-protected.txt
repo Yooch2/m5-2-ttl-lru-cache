@@ -1,0 +1,11 @@
+CONFIG SET maxmemory 20
+SET color red
+SET fruit apple
+GET color
+SET city seoul
+KEYS
+GET color
+GET city
+GET fruit
+INFO memory
+exit

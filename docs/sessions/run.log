@@ -1,0 +1,58 @@
+mini-redis> CONFIG SET maxmemory 20
+OK
+mini-redis> SET color red
+OK
+mini-redis> SET fruit apple
+OK
+mini-redis> SET city seoul
+OK
+mini-redis> GET color
+(nil)
+mini-redis> GET fruit
+"apple"
+mini-redis> GET city
+"seoul"
+mini-redis> KEYS
+1. "fruit"
+2. "city"
+mini-redis> DBSIZE
+(integer) 2
+mini-redis> SET note this-value-is-longer-than-the-cap
+(error) OOM command not allowed when used_memory > 'maxmemory'
+mini-redis> GET note
+(nil)
+mini-redis> INFO memory
+used_memory:19
+maxmemory:20
+evicted_keys:1
+mini-redis> EXPIRE fruit 5
+(integer) 1
+mini-redis> TTL fruit
+(integer) 5
+mini-redis> TTL city
+(integer) -1
+mini-redis> TTL none
+(integer) -2
+mini-redis> EXPIRE none 5
+(integer) 0
+mini-redis> EXPIRE city 60
+(integer) 1
+mini-redis> SET city busan
+OK
+mini-redis> TTL city
+(integer) -1
+mini-redis> GET fruit
+(nil)
+mini-redis> TTL fruit
+(integer) -2
+mini-redis> EXISTS fruit
+(integer) 0
+mini-redis> DBSIZE
+(integer) 1
+mini-redis> KEYS
+1. "city"
+mini-redis> INFO memory
+used_memory:9
+maxmemory:20
+evicted_keys:1
+mini-redis> exit

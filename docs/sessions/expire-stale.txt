@@ -1,0 +1,19 @@
+SET k v
+EXPIRE k 2
+EXPIRE k 100
+SET m v1
+EXPIRE m 2
+DEL m
+SET m v2
+SET n v1
+EXPIRE n 2
+SET n v2
+#sleep 2.5
+GET k
+TTL k
+GET m
+TTL m
+GET n
+TTL n
+DBSIZE
+exit
