@@ -76,6 +76,7 @@ class Store:
     def set_maxmemory(self, limit):
         """상한을 바꾼다. 줄인 상한을 이미 넘고 있으면 그 자리에서 비운다."""
         self._maxmemory = limit
+        self._evict_until_within_limit()
 
     def recent_keys(self):
         """사용 순서를 최근 쓴 것부터 늘어놓는다. 비우기 대상을 눈으로 볼 때 쓴다."""
@@ -94,6 +95,39 @@ class Store:
         self._order.move_to_front(record.node)
 
     # ------------------------------------------------------------------
+    # 비우기
+    # ------------------------------------------------------------------
+    def _forget(self, key, record):
+        """해시맵에서 키를 지우고 그 키와 값이 차지하던 사용량을 되돌린다.
+
+        사용 순서 기록에서 떼는 일은 부르는 쪽이 한다. 지울 노드를 이미
+        들고 있는 경우(remove)와 맨 뒤에서 뽑아낸 경우(pop_back)가 있어서,
+        어느 쪽을 거쳐 왔는지는 부르는 쪽만 안다.
+        """
+        self._map.delete(key)
+        self._used_memory -= byte_size(key) + byte_size(record.value)
+
+    def _evict_one(self):
+        """가장 오래 쓰지 않은 키 하나를 비운다. 비울 키가 없으면 False.
+
+        사용 순서 리스트의 맨 뒤가 곧 가장 오래 쓰지 않은 키다. 맨 뒤를
+        떼어 내는 것과 해시맵에서 지우는 것 모두 O(1) 이라서, 몇 개를
+        비우든 비운 개수에만 비례한다.
+        """
+        key = self._order.pop_back()
+        if key is None:
+            return False
+        self._forget(key, self._map.get(key))
+        self._evicted_keys += 1
+        return True
+
+    def _evict_until_within_limit(self):
+        """사용량이 상한 이하로 내려갈 때까지 비운다. 상한이 0 이면 아무것도 하지 않는다."""
+        while self._maxmemory > 0 and self._used_memory > self._maxmemory:
+            if not self._evict_one():
+                break
+
+    # ------------------------------------------------------------------
     # 저장과 조회
     # ------------------------------------------------------------------
     def set(self, key, value):
@@ -104,10 +138,12 @@ class Store:
             self._used_memory += byte_size(value) - byte_size(record.value)
             record.value = value
             self._touch(record)
+            self._evict_until_within_limit()
             return
         node = self._order.push_front(key)
         self._map.set(key, Record(value, node))
         self._used_memory += byte_size(key) + byte_size(value)
+        self._evict_until_within_limit()
 
     def get(self, key):
         """키에 저장된 값. 없으면 None. 찾았으면 사용 순서를 갱신한다."""
@@ -127,8 +163,7 @@ class Store:
         if record is None:
             return False
         self._order.remove(record.node)
-        self._map.delete(key)
-        self._used_memory -= byte_size(key) + byte_size(record.value)
+        self._forget(key, record)
         return True
 
     def contains(self, key):
