@@ -61,6 +61,22 @@ class Store:
         """
         return self._used_memory
 
+    def recent_keys(self):
+        """사용 순서를 최근 쓴 것부터 늘어놓는다. 비우기 대상을 눈으로 볼 때 쓴다."""
+        return self._order.forward()
+
+    # ------------------------------------------------------------------
+    # 사용 순서
+    # ------------------------------------------------------------------
+    def _touch(self, record):
+        """이 키를 방금 쓴 것으로 표시한다. O(1).
+
+        Record 가 자기 노드를 들고 있으므로 연결 리스트를 훑지 않고
+        그 노드를 바로 맨 앞으로 옮긴다. 노드를 새로 만들지 않고 같은
+        노드를 떼었다 다시 꽂는 방식이라 Record 의 참조도 그대로 쓸 수 있다.
+        """
+        self._order.move_to_front(record.node)
+
     # ------------------------------------------------------------------
     # 저장과 조회
     # ------------------------------------------------------------------
@@ -71,16 +87,18 @@ class Store:
             # 값만 갈아 끼운다. 키 바이트는 그대로이므로 값의 차이만 반영한다.
             self._used_memory += byte_size(value) - byte_size(record.value)
             record.value = value
+            self._touch(record)
             return
         node = self._order.push_front(key)
         self._map.set(key, Record(value, node))
         self._used_memory += byte_size(key) + byte_size(value)
 
     def get(self, key):
-        """키에 저장된 값. 없으면 None."""
+        """키에 저장된 값. 없으면 None. 찾았으면 사용 순서를 갱신한다."""
         record = self._map.get(key)
         if record is None:
             return None
+        self._touch(record)
         return record.value
 
     def delete(self, key):
