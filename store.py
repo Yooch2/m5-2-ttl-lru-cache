@@ -17,6 +17,12 @@ from linked_list import LinkedList
 from min_heap import MinHeap
 
 
+# 만료 힙을 다시 쌓는 기준. 이보다 적게 쌓였으면 그냥 둔다.
+COMPACT_MIN_ITEMS = 16
+# 저장된 키 수의 몇 배를 넘으면 다시 쌓을지.
+COMPACT_RATIO = 2
+
+
 def byte_size(text):
     """문자열을 UTF-8 로 인코딩했을 때의 바이트 수.
 
@@ -81,6 +87,11 @@ class Store:
         """상한을 바꾼다. 줄인 상한을 이미 넘고 있으면 그 자리에서 비운다."""
         self._maxmemory = limit
         self._evict_until_within_limit()
+
+    @property
+    def expire_queue_size(self):
+        """만료 힙에 쌓여 있는 항목 수. 낡은 항목이 정리되는지 밖에서 확인할 때 쓴다."""
+        return len(self._expires)
 
     def recent_keys(self):
         """사용 순서를 최근 쓴 것부터 늘어놓는다. 비우기 대상을 눈으로 볼 때 쓴다."""
@@ -150,6 +161,7 @@ class Store:
             return True
         record.expire_at = self._now + seconds
         self._expires.push(record.expire_at, key)
+        self._compact_expires_if_needed()
         return True
 
     def ttl(self, key):
@@ -164,6 +176,32 @@ class Store:
         if record.expire_at is None:
             return -1
         return math.ceil(record.expire_at - self._now)
+
+    def _compact_expires_if_needed(self):
+        """낡은 항목이 너무 쌓였으면 만료 힙을 살아 있는 것만으로 다시 쌓는다.
+
+        맨 위 확인만으로는 '언젠가 맨 위에 올라올' 낡은 항목이 그때까지
+        힙에 남는다. 만료 시간을 거듭 걸면 한 키에 수천 개가 쌓이기도 한다
+        (같은 키에 EXPIRE 를 2000번 걸면 살아 있는 정보는 1건인데 힙은 2000칸).
+        만료된 키가 없으면 정리도 일어나지 않으므로 저절로 줄지 않는다.
+
+        그래서 힙 크기가 저장된 키 수의 두 배를 넘으면 다시 쌓는다.
+        만료 정보를 가진 키는 많아야 저장된 키 수만큼이므로, 두 배를
+        넘었다는 것은 절반 넘게 낡은 항목이라는 뜻이다. 판정은 길이 비교
+        뿐이라 O(1) 이고, 다시 쌓는 O(n log n) 은 힙이 두 배로 불어날 때만
+        치르므로 EXPIRE 한 번당 비용으로 나누면 거의 늘지 않는다.
+        키가 적을 때 자잘하게 다시 쌓지 않도록 최소 칸 수를 함께 둔다.
+        """
+        if len(self._expires) <= COMPACT_MIN_ITEMS:
+            return
+        if len(self._expires) <= len(self._map) * COMPACT_RATIO:
+            return
+        fresh = MinHeap()
+        for key in self._map.keys():
+            record = self._map.get(key)
+            if record.expire_at is not None:
+                fresh.push(record.expire_at, key)
+        self._expires = fresh
 
     # ------------------------------------------------------------------
     # 비우기
