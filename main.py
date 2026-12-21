@@ -53,6 +53,18 @@ ERROR_NOT_INTEGER = "(error) ERR value is not an integer or out of range"
 ERROR_OOM = "(error) OOM command not allowed when used_memory > 'maxmemory'"
 
 
+def parse_seconds(text):
+    """만료 시간으로 쓸 정수를 읽는다. 정수가 아니면 None.
+
+    0 이하도 그대로 돌려준다. 즉시 만료로 처리해야 하는 값이라서
+    상한을 읽는 parse_limit 과 달리 음수를 거르지 않는다.
+    """
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
 def parse_limit(text):
     """메모리 상한으로 쓸 정수를 읽는다. 정수가 아니거나 음수면 None.
 
@@ -77,6 +89,10 @@ def execute(store, tokens):
     typed = tokens[0]
     name = typed.upper()
     args = tokens[1:]
+
+    # 어떤 명령이든 처리 전에 만료된 키부터 비운다. 그래야 만료된 키가
+    # 아래 모든 명령에서 "없는 키" 로 똑같이 취급된다.
+    store.begin_command()
 
     if name == "SET":
         if len(args) != 2:
@@ -119,6 +135,19 @@ def execute(store, tokens):
         for i in range(len(keys)):
             lines.append(f'{i + 1}. "{keys[i]}"')
         return "\n".join(lines)
+
+    if name == "EXPIRE":
+        if len(args) != 2:
+            return error_arity(typed)
+        seconds = parse_seconds(args[1])
+        if seconds is None:
+            return ERROR_NOT_INTEGER
+        return f"(integer) {1 if store.expire(args[0], seconds) else 0}"
+
+    if name == "TTL":
+        if len(args) != 1:
+            return error_arity(typed)
+        return f"(integer) {store.ttl(args[0])}"
 
     if name == "CONFIG":
         if len(args) != 3:

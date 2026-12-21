@@ -9,6 +9,9 @@ m5-1 에서 만든 자료구조 셋을 그대로 가져다 역할을 나눠 쓴�
 자료구조 모듈은 한 줄도 고치지 않았다. 세 모듈이 내어 주는 연산만 조합한다.
 """
 
+import math
+import time
+
 from hash_map import HashMap
 from linked_list import LinkedList
 from min_heap import MinHeap
@@ -47,6 +50,7 @@ class Store:
         self._used_memory = 0
         self._maxmemory = 0  # 0 은 무제한
         self._evicted_keys = 0  # 상한 때문에 비운 키 수. 만료로 지운 키는 세지 않는다
+        self._now = time.monotonic()  # 지금 처리 중인 명령의 기준 시각
 
     # ------------------------------------------------------------------
     # 상태 조회
@@ -93,6 +97,73 @@ class Store:
         노드를 떼었다 다시 꽂는 방식이라 Record 의 참조도 그대로 쓸 수 있다.
         """
         self._order.move_to_front(record.node)
+
+    # ------------------------------------------------------------------
+    # 만료
+    # ------------------------------------------------------------------
+    def begin_command(self):
+        """명령 하나를 처리하기 직전에 부른다. 기준 시각을 고정하고 만료분을 비운다.
+
+        시각을 한 번만 재어 명령이 끝날 때까지 쓰는 이유는, 정리할 때와
+        남은 시간을 셀 때 서로 다른 시각을 쓰면 방금 살려 둔 키의 남은
+        시간이 0 이나 음수로 나올 수 있기 때문이다. 한 명령은 한 시점에
+        일어난 것으로 본다.
+        """
+        self._now = time.monotonic()
+        self._purge_expired()
+
+    def _purge_expired(self):
+        """만료 시각이 지난 키를 비운다.
+
+        최소 힙의 맨 위가 가장 이른 만료 시각이다. 맨 위가 아직 안 지났으면
+        나머지는 그보다 늦으므로 더 볼 것이 없다. 그래서 맨 위만 보면서
+        지난 것이 없을 때까지 꺼내면 만료된 키가 남김없이 사라진다.
+        꺼낸 개수에만 비례하므로, 만료된 키가 없을 때는 맨 위를 한 번
+        들여다보는 것으로 끝난다.
+        """
+        while True:
+            top = self._expires.peek()
+            if top is None or top[0] > self._now:
+                break
+            expire_at, key = self._expires.pop()
+            record = self._map.get(key)
+            if record is None or record.expire_at != expire_at:
+                # 낡은 항목이다. 만료 시간을 다시 걸었거나, 값을 덮어써서
+                # 만료가 풀렸거나, 키가 이미 지워진 경우다. 힙에서 옛 항목을
+                # 찾아 지우는 대신 꺼낼 때 현재 만료 시각과 맞춰 보고 버린다.
+                # 이 대조가 없으면 지난 만료 정보가 멀쩡한 키를 지워 버린다.
+                continue
+            self._order.remove(record.node)
+            self._forget(key, record)
+
+    def expire(self, key, seconds):
+        """키에 만료 시간을 건다. 걸었으면 True, 키가 없으면 False.
+
+        seconds 가 0 이하면 즉시 만료로 보고 그 자리에서 지운다. 이 삭제는
+        상한 때문에 비운 것이 아니므로 제거 수에 세지 않는다.
+        """
+        record = self._map.get(key)
+        if record is None:
+            return False
+        if seconds <= 0:
+            self.delete(key)
+            return True
+        record.expire_at = self._now + seconds
+        self._expires.push(record.expire_at, key)
+        return True
+
+    def ttl(self, key):
+        """남은 만료 시간(초). 만료 시간이 없으면 -1, 키가 없으면 -2.
+
+        남은 시간은 올림한다. 5초를 건 직후라도 명령을 주고받는 사이에
+        시간이 조금 흘러 4.99초가 되는데, 올림하면 다시 5 가 된다.
+        """
+        record = self._map.get(key)
+        if record is None:
+            return -2
+        if record.expire_at is None:
+            return -1
+        return math.ceil(record.expire_at - self._now)
 
     # ------------------------------------------------------------------
     # 비우기
