@@ -154,13 +154,19 @@ def execute(store, tokens):
             return error_arity(typed)
         if args[0].upper() != "SET":
             return f"(error) ERR unknown CONFIG subcommand '{args[0]}'"
-        if args[1].lower() != "maxmemory":
-            return f"(error) ERR unknown parameter '{args[1]}'"
-        limit = parse_limit(args[2])
-        if limit is None:
-            return ERROR_NOT_INTEGER
-        store.set_maxmemory(limit)
-        return "OK"
+        parameter = args[1].lower()
+        if parameter == "maxmemory":
+            limit = parse_limit(args[2])
+            if limit is None:
+                return ERROR_NOT_INTEGER
+            store.set_maxmemory(limit)
+            return "OK"
+        if parameter == "maxmemory-policy":
+            # 보너스 과제. 비울 키를 고르는 기준만 바꾼다.
+            if not store.set_policy(args[2].lower()):
+                return f"(error) ERR invalid policy '{args[2]}'"
+            return "OK"
+        return f"(error) ERR unknown parameter '{args[1]}'"
 
     if name == "INFO":
         if len(args) != 1:

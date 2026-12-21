@@ -12,7 +12,7 @@ import time
 import unittest
 
 import main
-from store import Store, byte_size
+from store import POLICY_LFU, POLICY_LRU, Store, byte_size
 
 
 def advance(store, seconds):
@@ -447,6 +447,111 @@ class ExpireQueueCompactionTest(unittest.TestCase):
         for i in range(1, 40):
             self.assertEqual(store.ttl(f"key{i}"), 10 + i)
         self.assertEqual(store.ttl("key0"), 500)
+
+
+class LfuPolicyTest(unittest.TestCase):
+    """보너스 과제: 고르는 기준만 LFU 로 바꿨을 때."""
+
+    def test_default_policy_is_lru(self):
+        self.assertEqual(new_store().policy, POLICY_LRU)
+
+    def test_policy_command(self):
+        store = new_store()
+        self.assertEqual(run_command(store, "CONFIG SET maxmemory-policy lfu"), "OK")
+        self.assertEqual(store.policy, POLICY_LFU)
+        self.assertEqual(run_command(store, "CONFIG SET maxmemory-policy LRU"), "OK")
+        self.assertEqual(store.policy, POLICY_LRU)
+
+    def test_unknown_policy_is_refused(self):
+        store = new_store()
+        self.assertEqual(
+            run_command(store, "CONFIG SET maxmemory-policy random"),
+            "(error) ERR invalid policy 'random'",
+        )
+        self.assertEqual(store.policy, POLICY_LRU)
+
+    def test_evicts_least_frequently_used(self):
+        store = new_store(maxmemory=18)
+        for name in ["a", "b", "c"]:
+            store.begin_command()
+            store.set(name, "11111")
+        store.begin_command()
+        store.set_policy(POLICY_LFU)
+        for _ in range(3):  # a 를 자주 쓴다. 다만 쓴 지는 오래되게 둔다
+            store.begin_command()
+            store.get("a")
+        store.begin_command()
+        store.get("b")
+        store.begin_command()
+        store.get("c")
+        store.begin_command()
+        store.set("d", "11111")
+        self.assertTrue(store.contains("a"))  # 횟수가 가장 많아 살아남는다
+        self.assertFalse(store.contains("b"))  # 적게 쓴 쪽이 밀려난다
+
+    def test_does_not_evict_the_key_being_stored(self):
+        """방금 저장한 키는 쓴 횟수가 1 이라 그냥 두면 자기 자신을 비운다."""
+        store = new_store(maxmemory=18)
+        for name in ["a", "b", "c"]:
+            store.begin_command()
+            store.set(name, "11111")
+            store.begin_command()
+            store.get(name)
+        store.begin_command()
+        store.set_policy(POLICY_LFU)
+        store.begin_command()
+        store.set("d", "11111")
+        self.assertTrue(store.contains("d"))
+        self.assertEqual(store.get("d"), "11111")
+
+    def test_ties_fall_back_to_oldest(self):
+        store = new_store(maxmemory=18)
+        store.begin_command()
+        store.set_policy(POLICY_LFU)
+        for name in ["a", "b", "c"]:  # 셋 다 쓴 횟수가 1 로 같다
+            store.begin_command()
+            store.set(name, "11111")
+        store.begin_command()
+        store.set("d", "11111")
+        self.assertFalse(store.contains("a"))  # 같으면 가장 오래된 쪽
+
+    def test_two_policies_pick_different_keys(self):
+        """같은 손놀림을 두 기준에 먹이면 남는 데이터가 달라진다."""
+        gone = []
+        for policy in [POLICY_LRU, POLICY_LFU]:
+            store = new_store(maxmemory=24)
+            store.begin_command()
+            store.set_policy(policy)
+            for name in ["key-a", "key-b", "key-c", "key-d"]:
+                store.begin_command()
+                store.set(name, "v")
+            for _ in range(5):
+                store.begin_command()
+                store.get("key-a")
+            for name in ["key-b", "key-c", "key-d"]:
+                store.begin_command()
+                store.get(name)
+            store.begin_command()
+            store.set("key-e", "v")
+            missing = []
+            for name in ["key-a", "key-b", "key-c", "key-d"]:
+                if not store.contains(name):
+                    missing.append(name)
+            gone.append(missing)
+        self.assertEqual(gone[0], ["key-a"])  # LRU: 쓴 지 가장 오래된 키
+        self.assertEqual(gone[1], ["key-b"])  # LFU: 적게 쓴 키 중 가장 오래된 쪽
+
+    def test_hits_are_counted_regardless_of_policy(self):
+        store = new_store()
+        store.set("a", "1")  # 저장도 한 번 쓴 것으로 센다
+        self.assertEqual(store.hits_of("a"), 1)
+        store.begin_command()
+        store.get("a")
+        self.assertEqual(store.hits_of("a"), 2)
+        store.begin_command()
+        store.set("a", "2")  # 덮어쓰기도 쓴 것이다
+        self.assertEqual(store.hits_of("a"), 3)
+        self.assertEqual(store.hits_of("none"), 0)
 
 
 if __name__ == "__main__":

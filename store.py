@@ -17,6 +17,10 @@ from linked_list import LinkedList
 from min_heap import MinHeap
 
 
+# 비울 키를 고르는 기준. 흐름은 같고 고르는 방법만 다르다.
+POLICY_LRU = "lru"  # 가장 오래 쓰지 않은 키
+POLICY_LFU = "lfu"  # 가장 적게 쓴 키
+
 # 만료 힙을 다시 쌓는 기준. 이보다 적게 쌓였으면 그냥 둔다.
 COMPACT_MIN_ITEMS = 16
 # 저장된 키 수의 몇 배를 넘으면 다시 쌓을지.
@@ -44,6 +48,7 @@ class Record:
         self.value = value
         self.node = node  # 사용 순서 리스트의 노드. 노드의 값은 키 문자열이다
         self.expire_at = expire_at  # time.monotonic() 기준 만료 시각. 없으면 None
+        self.hits = 1  # 쓰인 횟수. 저장된 것도 한 번 쓴 것으로 센다 (LFU 에서 쓴다)
 
 
 class Store:
@@ -57,6 +62,7 @@ class Store:
         self._maxmemory = 0  # 0 은 무제한
         self._evicted_keys = 0  # 상한 때문에 비운 키 수. 만료로 지운 키는 세지 않는다
         self._now = time.monotonic()  # 지금 처리 중인 명령의 기준 시각
+        self._policy = POLICY_LRU
 
     # ------------------------------------------------------------------
     # 상태 조회
@@ -89,6 +95,30 @@ class Store:
         self._evict_until_within_limit()
 
     @property
+    def policy(self):
+        """비울 키를 고르는 기준."""
+        return self._policy
+
+    def set_policy(self, policy):
+        """기준을 바꾼다. 아는 기준이면 True.
+
+        이미 저장된 데이터는 건드리지 않는다. 바꾼 기준은 다음 비우기부터
+        적용된다. 사용 횟수는 기준과 무관하게 늘 세고 있으므로, 중간에
+        LFU 로 바꿔도 그때까지의 횟수가 그대로 쓰인다.
+        """
+        if policy != POLICY_LRU and policy != POLICY_LFU:
+            return False
+        self._policy = policy
+        return True
+
+    def hits_of(self, key):
+        """그 키가 쓰인 횟수. 두 기준이 무엇을 다르게 고르는지 볼 때 쓴다."""
+        record = self._map.get(key)
+        if record is None:
+            return 0
+        return record.hits
+
+    @property
     def expire_queue_size(self):
         """만료 힙에 쌓여 있는 항목 수. 낡은 항목이 정리되는지 밖에서 확인할 때 쓴다."""
         return len(self._expires)
@@ -108,6 +138,7 @@ class Store:
         노드를 떼었다 다시 꽂는 방식이라 Record 의 참조도 그대로 쓸 수 있다.
         """
         self._order.move_to_front(record.node)
+        record.hits += 1
 
     # ------------------------------------------------------------------
     # 만료
@@ -216,24 +247,62 @@ class Store:
         self._map.delete(key)
         self._used_memory -= byte_size(key) + byte_size(record.value)
 
-    def _evict_one(self):
-        """가장 오래 쓰지 않은 키 하나를 비운다. 비울 키가 없으면 False.
+    def _least_frequent_key(self, protected):
+        """가장 적게 쓴 키. 고를 것이 없으면 None.
 
-        사용 순서 리스트의 맨 뒤가 곧 가장 오래 쓰지 않은 키다. 맨 뒤를
-        떼어 내는 것과 해시맵에서 지우는 것 모두 O(1) 이라서, 몇 개를
-        비우든 비운 개수에만 비례한다.
+        횟수가 같으면 더 오래 쓰지 않은 쪽을 고른다. 사용 순서 리스트를
+        뒤에서부터(오래된 것부터) 훑으면서 '지금까지보다 적은' 경우에만
+        바꾸므로, 같은 횟수끼리는 먼저 만난 오래된 키가 남는다.
+        저장된 키를 전부 보아야 해서 O(n) 이다. 맨 뒤 하나만 보면 되는
+        LRU 의 O(1) 과 갈리는 지점이고, 이 기준을 택할 때의 대가다.
+
+        protected 로 넘어온 키는 건너뛴다. 방금 저장한 키는 쓴 횟수가 1 이라
+        언제나 최소가 되어서, 그냥 두면 저장하자마자 자기 자신을 비운다.
+        LRU 는 방금 쓴 키가 사용 순서 맨 앞이라 맨 뒤에서 고르는 동안
+        자연히 마지막까지 밀리므로 이런 보호가 필요 없다.
         """
-        key = self._order.pop_back()
-        if key is None:
-            return False
-        self._forget(key, self._map.get(key))
+        chosen = None
+        fewest = 0
+        for key in self._order.backward():
+            if key == protected:
+                continue
+            hits = self._map.get(key).hits
+            if chosen is None or hits < fewest:
+                chosen = key
+                fewest = hits
+        return chosen
+
+    def _evict_one(self, protected):
+        """비울 키 하나를 고르고 비운다. 비울 키가 없으면 False.
+
+        고르는 방법만 기준에 따라 갈리고, 지우고 사용량을 되돌리고 제거 수를
+        세는 뒷부분은 두 기준이 똑같이 거쳐 간다.
+        LRU 는 사용 순서 리스트의 맨 뒤가 곧 답이라 떼어 내는 것으로 고르기가
+        끝난다(O(1)). LFU 는 전부 훑어 고른 뒤 그 노드를 떼어 낸다(O(n)).
+        """
+        if self._policy == POLICY_LFU:
+            key = self._least_frequent_key(protected)
+            if key is None:
+                return False
+            record = self._map.get(key)
+            self._order.remove(record.node)
+        else:
+            key = self._order.pop_back()
+            if key is None:
+                return False
+            record = self._map.get(key)
+        self._forget(key, record)
         self._evicted_keys += 1
         return True
 
-    def _evict_until_within_limit(self):
-        """사용량이 상한 이하로 내려갈 때까지 비운다. 상한이 0 이면 아무것도 하지 않는다."""
+    def _evict_until_within_limit(self, protected=None):
+        """사용량이 상한 이하로 내려갈 때까지 비운다. 상한이 0 이면 아무것도 하지 않는다.
+
+        protected 는 지금 저장 중이라 비우면 안 되는 키다. 상한을 바꿔서
+        비울 때처럼 저장과 무관한 호출에서는 넘기지 않는다.
+        """
         while self._maxmemory > 0 and self._used_memory > self._maxmemory:
-            if not self._evict_one():
+            if not self._evict_one(protected):
                 break
 
     # ------------------------------------------------------------------
@@ -259,12 +328,12 @@ class Store:
             # 그대로 두고, 꺼낼 때 record.expire_at 이 None 인 것을 보고 버린다.
             record.expire_at = None
             self._touch(record)
-            self._evict_until_within_limit()
+            self._evict_until_within_limit(key)
             return True
         node = self._order.push_front(key)
         self._map.set(key, Record(value, node))
         self._used_memory += byte_size(key) + byte_size(value)
-        self._evict_until_within_limit()
+        self._evict_until_within_limit(key)
         return True
 
     def get(self, key):
